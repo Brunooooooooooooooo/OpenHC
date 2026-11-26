@@ -3,7 +3,6 @@ import java.util.Properties
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
-    alias(libs.plugins.kotlin.compose)
 }
 
 val localProperties = Properties().apply {
@@ -46,7 +45,7 @@ android {
         targetSdk = libs.versions.targetSdk.get().toInt()
         // versionCode = 主版本 × 10000 + 次版本 × 100 + 补丁号。
         versionCode = 207
-        versionName = "0.2.7"
+        versionName = "0.2.7-e01"
     }
 
     sourceSets {
@@ -80,7 +79,6 @@ android {
     }
 
     buildFeatures {
-        compose = true
         buildConfig = true
     }
 
@@ -94,21 +92,14 @@ android {
 
 dependencies {
     implementation(project(":core:common"))
-    // 会话编排：把四个协议层串成一次有线连接，执行器用 java.net，安卓上直接用。
     implementation(project(":core:session"))
     implementation(project(":platform"))
-    // 连接状态用 StateFlow 交给界面。
     implementation(libs.kotlinx.coroutines.core)
-    // 无线连接页显示配对二维码（Apache-2.0）。
     implementation(libs.zxing.core)
-
-    implementation(platform(libs.androidx.compose.bom))
-    implementation(libs.androidx.activity.compose)
-    implementation(libs.androidx.compose.ui)
-    implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.compose.ui.tooling.preview)
-    debugImplementation(libs.androidx.compose.ui.tooling)
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity)
+    implementation(libs.androidx.lifecycle.runtime)
+    implementation(libs.androidx.appcompat)
 
     testImplementation(libs.kotlin.test)
     testImplementation(libs.junit)

@@ -48,6 +48,26 @@ object PcmTrack {
             rejection = "声道 $choice 号被系统拒绝（${why?.javaClass?.simpleName}：${why?.message}），改按用途建"
         }
         val attrs = usage.trackAttributes()
+        // AudioTrack.Builder 是安卓 6.0（API 23）起的接口；更老的系统走老构造函数。
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            val stream = when (usage) {
+                AudioUsage.CALL -> android.media.AudioManager.STREAM_VOICE_CALL
+                AudioUsage.RINGTONE -> android.media.AudioManager.STREAM_RING
+                else -> android.media.AudioManager.STREAM_MUSIC
+            }
+            val track = try {
+                @Suppress("DEPRECATION")
+                AudioTrack(stream, sampleRate, channelMask, AudioFormat.ENCODING_PCM_16BIT, bufferBytes, AudioTrack.MODE_STREAM)
+            } catch (e: Exception) {
+                throw IllegalStateException("音轨建不起来（老构造）：${e.message}", e)
+            }
+            if (track.state != AudioTrack.STATE_INITIALIZED) {
+                track.release()
+                throw IllegalStateException("音轨没有初始化成功（老构造）")
+            }
+            val route = listOfNotNull(rejection, "老构造（安卓 6.0 以下，流 $stream）").joinToString("；")
+            return Built(track, route, lowLatencyRequested = false, streamRejected = rejection != null)
+        }
         val builder = AudioTrack.Builder()
             .setAudioAttributes(attrs.attributes)
             .setAudioFormat(

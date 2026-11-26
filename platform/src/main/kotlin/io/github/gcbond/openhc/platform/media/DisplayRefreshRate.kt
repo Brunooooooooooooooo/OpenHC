@@ -2,6 +2,7 @@ package io.github.gcbond.openhc.platform.media
 
 import android.content.Context
 import android.hardware.display.DisplayManager
+import android.os.Build
 import android.view.Display
 import android.view.View
 
@@ -11,19 +12,29 @@ import android.view.View
  * 读的是屏幕当前显示模式的刷新率（`Display.getMode()`，安卓 6.0 起都有）：安卓 12 起系统可能给单个应用
  * 改写 `Display.getRefreshRate()` 的返回值（按应用限帧），显示模式的值才是屏幕实际的刷新周期。
  * 读不到时退回 `Display.getRefreshRate()`。厂商有可能报错刷新率，真机上要核对一次。
+ *
+ * E01 适配：安卓 5.1（API 22）没有 `Display.getMode()`，直接走 `getRefreshRate()` 兜底。
  */
 object DisplayRefreshRate {
 
     /** [display] 的刷新率（Hz），读不到返回 null。 */
     fun of(display: Display?): Float? {
         if (display == null) return null
-        val fromMode = try {
-            display.mode.refreshRate
-        } catch (e: RuntimeException) {
+        val fromMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                display.mode.refreshRate
+            } catch (e: RuntimeException) {
+                Float.NaN
+            }
+        } else {
             Float.NaN
         }
         if (fromMode.isFinite() && fromMode > 0f) return fromMode
-        val legacy = display.refreshRate
+        val legacy = try {
+            display.refreshRate
+        } catch (e: RuntimeException) {
+            Float.NaN
+        }
         return if (legacy.isFinite() && legacy > 0f) legacy else null
     }
 

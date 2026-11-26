@@ -75,7 +75,11 @@ interface LocalHotspotHandle {
 @SuppressLint("MissingPermission")
 class LocalHotspotOwner private constructor(context: Context) {
     /** 安卓 7.0 以前用界面 Context 取 WifiManager 会泄漏，统一从应用 Context 取；本对象不另外持有 Context。 */
-    private val wifi: WifiManager? = (context.applicationContext ?: context).getSystemService(Context.WIFI_SERVICE) as? WifiManager
+    private val appContext: Context = context.applicationContext ?: context
+    private val wifi: WifiManager? = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+
+    /** 安卓 8.0 以下（E01 等）的老式热点控制：反射 setWifiApEnabled，root 兜底。 */
+    private val legacy = LegacyHotspotController(appContext, wifi)
     private val thread = HandlerThread("OpenHC-Hotspot").also { it.start() }
     private val handler = Handler(thread.looper)
 
@@ -323,7 +327,8 @@ class LocalHotspotOwner private constructor(context: Context) {
     /** 申请热点。申请前拍网卡快照（认热点网卡用）、记下车机 WiFi 开没开（恢复 WiFi 用）。 */
     private fun requestNow() {
         lastFailure = null
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return rejected("安卓 8.0 以下没有本地热点")
+        // E01 适配：安卓 8.0 以下没有本地热点，走老式热点（反射 setWifiApEnabled，root 兜底）。
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return requestLegacy()
         val manager = wifi ?: return rejected("拿不到系统的 WiFi 服务")
         before = snapshot()
         infoWatcher?.reset()
@@ -367,6 +372,29 @@ class LocalHotspotOwner private constructor(context: Context) {
         } finally {
             returned.set(true)
             watchHandler.removeCallbacks(watchdog)
+        }
+    }
+
+    /**
+     * 安卓 8.0 以下（E01）：老式热点。反射 `setWifiApEnabled` 开，被拒时经 ExtraUtilsService root 兜底。
+     * 工作线程上阻塞最多十几秒（等热点进入 enabled）：期间本线程的其它消息排队等，没有并发申请。
+     * 开好后走和系统回调一样的 [onSystemStarted]：下面的等地址、报网络信息流程完全复用。
+     */
+    private fun requestLegacy() {
+        before = snapshot()
+        val stationOn = stationEnabled()
+        if (stationOn) stationNote = true
+        note("安卓 8.0 以下：走老式热点（setWifiApEnabled / root），单射频要先关车机 WiFi")
+        val log = currentLog()
+        when (val result = legacy.start()) {
+            is LegacyHotspotController.StartResult.Started -> {
+                log("老式热点已开启（${result.config.ssid}）：${result.note}")
+                onSystemStarted(LegacyHotspotController.Reservation(result.config))
+            }
+            is LegacyHotspotController.StartResult.Failed -> {
+                log("老式热点开不成：${result.reason}")
+                rejected("老式热点：${result.reason}")
+            }
         }
     }
 
@@ -421,6 +449,15 @@ class LocalHotspotOwner private constructor(context: Context) {
         infoWatcher?.unregister()
         val held = reservation ?: return
         reservation = null
+        // E01 适配：老式热点要显式关（反射/root），不是 close 一个 reservation 对象。
+        if (held is LegacyHotspotController.Reservation) {
+            try {
+                legacy.disable(held.config)
+            } catch (_: RuntimeException) {
+            }
+            retire(held)
+            return
+        }
         closeQuietly(held)
         retire(held)
     }
@@ -460,6 +497,17 @@ class LocalHotspotOwner private constructor(context: Context) {
     )
 
     private fun readReservation(held: Any): ReservationInfo {
+        // E01 适配：老式热点自己生成的配置，直接读，不走系统反射。
+        (held as? LegacyHotspotController.Reservation)?.let { legacy ->
+            val config = legacy.config
+            return ReservationInfo(
+                ssid = config.ssid,
+                passphrase = config.passphrase,
+                bssid = null,
+                security = if (config.passphrase.isEmpty()) HotspotSecurity.NO_PASSPHRASE else HotspotSecurity.OK,
+                hint = null,
+            )
+        }
         val unknown = ReservationInfo(null, null, null, HotspotSecurity.UNKNOWN, null)
         // 只有安卓 8.0 起才会拿到系统给的热点。
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return unknown

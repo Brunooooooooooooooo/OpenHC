@@ -46,6 +46,8 @@ class OpenHcApp : Application() {
         super.onCreate()
         // 一启动就开始记自己的日志（「设置 → 诊断 → 导出诊断日志」用），越早越能把启动过程记全。
         LogRecorder.start(this)
+        // E01 适配：给蓝牙地址探测留一个应用 Context（探测要查系统属性、Settings、root）。
+        io.github.gcbond.openhc.connection.DeviceInfo.init(this)
         registerActivityLifecycleCallbacks(uiVisibility)
         // 有线开始时无线让出等回连，有线结束后无线再回到等待。
         connection.addHostListener {

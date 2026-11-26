@@ -37,7 +37,6 @@ include(":platform")
 // 应用本体。
 include(":app")
 
-// 开发工具：在电脑的 JVM 上直接连真手机跑完整会话（不打进安装包）。
-include(":tools:desktop")
-// 真机实测用的小工具，不进应用本体。
-include(":tools:btprobe")
+// 开发工具（E01 适配版暂不构建）
+// include(":tools:desktop")
+// include(":tools:btprobe")

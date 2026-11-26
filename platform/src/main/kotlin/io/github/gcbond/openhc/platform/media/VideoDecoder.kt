@@ -1046,12 +1046,21 @@ class VideoDecoder @JvmOverloads constructor(
         }
     }
 
-    private fun switchOutputLocked(c: MediaCodec, target: Surface): Boolean = try {
-        c.setOutputSurface(target)
-        true
-    } catch (e: RuntimeException) {
-        Log.w(TAG, "切换输出 Surface 失败：${e.message}")
-        false
+    private fun switchOutputLocked(c: MediaCodec, target: Surface): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            Log.w(TAG, "Android 5.1 不支持 setOutputSurface，解码器将重建")
+            return false
+        }
+        return try {
+            c.setOutputSurface(target)
+            true
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "切换输出 Surface 失败：${e.message}")
+            false
+        } catch (e: NoSuchMethodError) {
+            Log.w(TAG, "setOutputSurface 不存在（API < 23），解码器将重建")
+            false
+        }
     }
 
     private fun releaseQuietly(c: MediaCodec) {
